@@ -8,3 +8,5 @@ node.txt
 *.key
 *.log
 *.png
+
+!clash/config-template.yaml

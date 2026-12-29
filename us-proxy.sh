@@ -271,17 +271,174 @@ proxies:
     cipher: {method}
     password: {json.dumps(pwd)}
     udp: true
+""",file=f,end='')
+PY
+# Embedded so a standalone copy can deploy without downloading a template.
+cat >> us-unified.yaml <<'CLASH_RULES'
 proxy-groups:
   - name: Exit
     type: select
     proxies: [US-VPS, DIRECT]
+  - name: AI
+    type: select
+    proxies: [Exit, DIRECT]
+  - name: GitHub
+    type: select
+    proxies: [Exit, DIRECT]
+  - name: Streaming
+    type: select
+    proxies: [Exit, DIRECT]
+  - name: Google
+    type: select
+    proxies: [Exit, DIRECT]
+  - name: Apple
+    type: select
+    proxies: [DIRECT, Exit]
+  - name: Microsoft
+    type: select
+    proxies: [DIRECT, Exit]
+  - name: China
+    type: select
+    proxies: [DIRECT, Exit]
+  - name: Other
+    type: select
+    proxies: [Exit, DIRECT]
+rule-providers:
+  cn-direct:
+    type: http
+    behavior: domain
+    format: yaml
+    interval: 86400
+    path: ./ruleset/us-cn-direct.yaml
+    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/direct.txt
+  cn-cncidr:
+    type: http
+    behavior: ipcidr
+    format: yaml
+    interval: 86400
+    path: ./ruleset/us-cn-cncidr.yaml
+    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/cncidr.txt
 rules:
+  - DOMAIN-SUFFIX,localhost,DIRECT
+  - DOMAIN-SUFFIX,local,DIRECT
+  - DOMAIN-SUFFIX,lan,DIRECT
+  - DOMAIN-SUFFIX,home.arpa,DIRECT
   - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
   - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
   - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
   - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
-  - MATCH,Exit""",file=f)
-PY
+  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
+  - IP-CIDR6,::1/128,DIRECT,no-resolve
+  - IP-CIDR6,fc00::/7,DIRECT,no-resolve
+  - IP-CIDR6,fe80::/10,DIRECT,no-resolve
+  - DOMAIN-SUFFIX,openai.com,AI
+  - DOMAIN-SUFFIX,chatgpt.com,AI
+  - DOMAIN-SUFFIX,oaistatic.com,AI
+  - DOMAIN-SUFFIX,oaiusercontent.com,AI
+  - DOMAIN-SUFFIX,openaiassets.com,AI
+  - DOMAIN-SUFFIX,codex.com,AI
+  - DOMAIN-SUFFIX,anthropic.com,AI
+  - DOMAIN-SUFFIX,claude.ai,AI
+  - DOMAIN-SUFFIX,claude.com,AI
+  - DOMAIN-SUFFIX,claudeusercontent.com,AI
+  - DOMAIN-SUFFIX,gemini.google.com,AI
+  - DOMAIN-SUFFIX,aistudio.google.com,AI
+  - DOMAIN-SUFFIX,generativelanguage.googleapis.com,AI
+  - DOMAIN-SUFFIX,copilot.microsoft.com,AI
+  - DOMAIN-SUFFIX,githubcopilot.com,AI
+  - DOMAIN-SUFFIX,copilot.github.com,AI
+  - DOMAIN-SUFFIX,github.com,GitHub
+  - DOMAIN-SUFFIX,github.io,GitHub
+  - DOMAIN-SUFFIX,githubassets.com,GitHub
+  - DOMAIN-SUFFIX,githubusercontent.com,GitHub
+  - DOMAIN-SUFFIX,github.dev,GitHub
+  - DOMAIN-SUFFIX,githubapp.com,GitHub
+  - DOMAIN-SUFFIX,ghcr.io,GitHub
+  - DOMAIN-SUFFIX,githubstatus.com,GitHub
+  - DOMAIN-SUFFIX,youtube.com,Streaming
+  - DOMAIN-SUFFIX,youtube-nocookie.com,Streaming
+  - DOMAIN-SUFFIX,youtu.be,Streaming
+  - DOMAIN-SUFFIX,ytimg.com,Streaming
+  - DOMAIN-SUFFIX,googlevideo.com,Streaming
+  - DOMAIN-SUFFIX,ggpht.com,Streaming
+  - DOMAIN-SUFFIX,netflix.com,Streaming
+  - DOMAIN-SUFFIX,netflix.net,Streaming
+  - DOMAIN-SUFFIX,nflxvideo.net,Streaming
+  - DOMAIN-SUFFIX,nflximg.net,Streaming
+  - DOMAIN-SUFFIX,nflxext.com,Streaming
+  - DOMAIN-SUFFIX,nflxso.net,Streaming
+  - DOMAIN-SUFFIX,disneyplus.com,Streaming
+  - DOMAIN-SUFFIX,disney-plus.net,Streaming
+  - DOMAIN-SUFFIX,dssott.com,Streaming
+  - DOMAIN-SUFFIX,bamgrid.com,Streaming
+  - DOMAIN-SUFFIX,spotify.com,Streaming
+  - DOMAIN-SUFFIX,scdn.co,Streaming
+  - DOMAIN-SUFFIX,google.com,Google
+  - DOMAIN-SUFFIX,google.com.hk,Google
+  - DOMAIN-SUFFIX,googleapis.com,Google
+  - DOMAIN-SUFFIX,googleusercontent.com,Google
+  - DOMAIN-SUFFIX,gstatic.com,Google
+  - DOMAIN-SUFFIX,google.co.jp,Google
+  - DOMAIN-SUFFIX,google.dev,Google
+  - DOMAIN-SUFFIX,googlesource.com,Google
+  - DOMAIN-SUFFIX,googlemail.com,Google
+  - DOMAIN-SUFFIX,gmail.com,Google
+  - DOMAIN-SUFFIX,gvt1.com,Google
+  - DOMAIN-SUFFIX,gvt2.com,Google
+  - DOMAIN-SUFFIX,google.cn,Google
+  - DOMAIN-SUFFIX,recaptcha.net,Google
+  - DOMAIN-SUFFIX,apple.com,Apple
+  - DOMAIN-SUFFIX,apple.com.cn,Apple
+  - DOMAIN-SUFFIX,icloud.com,Apple
+  - DOMAIN-SUFFIX,icloud.com.cn,Apple
+  - DOMAIN-SUFFIX,icloud-content.com,Apple
+  - DOMAIN-SUFFIX,mzstatic.com,Apple
+  - DOMAIN-SUFFIX,apple-cloudkit.com,Apple
+  - DOMAIN-SUFFIX,apple-dns.net,Apple
+  - DOMAIN-SUFFIX,cdn-apple.com,Apple
+  - DOMAIN-SUFFIX,aaplimg.com,Apple
+  - DOMAIN-SUFFIX,microsoft.com,Microsoft
+  - DOMAIN-SUFFIX,microsoftonline.com,Microsoft
+  - DOMAIN-SUFFIX,microsoft.net,Microsoft
+  - DOMAIN-SUFFIX,office.com,Microsoft
+  - DOMAIN-SUFFIX,office365.com,Microsoft
+  - DOMAIN-SUFFIX,live.com,Microsoft
+  - DOMAIN-SUFFIX,outlook.com,Microsoft
+  - DOMAIN-SUFFIX,bing.com,Microsoft
+  - DOMAIN-SUFFIX,windows.com,Microsoft
+  - DOMAIN-SUFFIX,windowsupdate.com,Microsoft
+  - DOMAIN-SUFFIX,windows.net,Microsoft
+  - DOMAIN-SUFFIX,msn.com,Microsoft
+  - DOMAIN-SUFFIX,microsoftedge.net,Microsoft
+  - DOMAIN-SUFFIX,cn,China
+  - DOMAIN-SUFFIX,中国,China
+  - DOMAIN-SUFFIX,baidu.com,China
+  - DOMAIN-SUFFIX,bdstatic.com,China
+  - DOMAIN-SUFFIX,qq.com,China
+  - DOMAIN-SUFFIX,gtimg.com,China
+  - DOMAIN-SUFFIX,weixin.com,China
+  - DOMAIN-SUFFIX,wechat.com,China
+  - DOMAIN-SUFFIX,alipay.com,China
+  - DOMAIN-SUFFIX,taobao.com,China
+  - DOMAIN-SUFFIX,tmall.com,China
+  - DOMAIN-SUFFIX,alicdn.com,China
+  - DOMAIN-SUFFIX,jd.com,China
+  - DOMAIN-SUFFIX,360buyimg.com,China
+  - DOMAIN-SUFFIX,bilibili.com,China
+  - DOMAIN-SUFFIX,bilivideo.com,China
+  - DOMAIN-SUFFIX,hdslb.com,China
+  - DOMAIN-SUFFIX,douyin.com,China
+  - DOMAIN-SUFFIX,zhihu.com,China
+  - DOMAIN-SUFFIX,weibo.com,China
+  - DOMAIN-SUFFIX,sina.com.cn,China
+  - DOMAIN-SUFFIX,163.com,China
+  - DOMAIN-SUFFIX,cmbchina.com,China
+  - DOMAIN-SUFFIX,icbc.com.cn,China
+  - RULE-SET,cn-direct,China
+  - RULE-SET,cn-cncidr,China,no-resolve
+  - MATCH,Other
+CLASH_RULES
+echo "Shadowrocket rules: https://raw.githubusercontent.com/iumlomki/us-proxy/main/shadowrocket/rules.conf"
 chmod 600 node.txt us-unified.yaml
 owner=${SUDO_USER:-root}
 home=$(getent passwd "$owner" | cut -d: -f6)
