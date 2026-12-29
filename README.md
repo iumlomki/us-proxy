@@ -1,10 +1,18 @@
 # us-proxy
 
+## 一键部署（已安装 curl）
+
+以 root 登录 VPS 后复制执行。**部署会暂停 APT 自动安全更新。**
+
+```bash
+curl -q -fsS https://raw.githubusercontent.com/iumlomki/us-proxy/main/us-proxy.sh -o /root/us-proxy.sh && bash /root/us-proxy.sh
+```
+
 在独立 VPS 上用 Docker 部署 Shadowsocks Rust。Mac、Windows 和 iPhone 共用一个节点，使用 TCP/UDP 8389 和 `chacha20-ietf-poly1305`。
 
-**部署会暂停全机的 APT 自动更新，包括安全补丁，并尝试暂停 Snap 自动刷新。** 请安排手动维护，或在部署后恢复原有更新策略。
+脚本还会尝试暂停 Snap 自动刷新。 请安排手动维护，或在部署后恢复原有更新策略。
 
-## 新 VPS 一键部署
+## 完整部署（未安装 curl 或缺少 CA 证书）
 
 适用于运行 systemd 的 Debian 12、13 和 Ubuntu 22.04、24.04，支持 amd64 和 arm64。以 root 登录 VPS，复制下方整段命令。公开下载无需 GitHub 账号或 Token。
 
