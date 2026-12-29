@@ -27,98 +27,122 @@ proxy-groups:
     type: select
     proxies: [Exit, DIRECT]
 rule-providers:
-  cn-direct:
+  community-private:
     type: http
-    behavior: domain
-    format: yaml
+    behavior: classical
+    format: text
     interval: 86400
     proxy: US-VPS
-    path: ./ruleset/us-cn-direct.yaml
-    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/direct.txt
-  cn-cncidr:
+    path: ./ruleset/community-private.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/private.list"
+  community-private-ip:
     type: http
     behavior: ipcidr
-    format: yaml
+    format: text
     interval: 86400
     proxy: US-VPS
-    path: ./ruleset/us-cn-cncidr.yaml
-    url: https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/cncidr.txt
-  us-ai:
+    path: ./ruleset/community-private-ip.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/private.list"
+  community-ai:
     type: http
     behavior: classical
     format: text
-    interval: 21600
+    interval: 86400
     proxy: US-VPS
-    path: ./ruleset/us-ai.list
-    url: https://raw.githubusercontent.com/iumlomki/us-proxy/main/clash/rules/ai.list
-  us-github:
+    path: ./ruleset/community-ai.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/category-ai-!cn.list"
+  community-github:
     type: http
     behavior: classical
     format: text
-    interval: 21600
+    interval: 86400
     proxy: US-VPS
-    path: ./ruleset/us-github.list
-    url: https://raw.githubusercontent.com/iumlomki/us-proxy/main/clash/rules/github.list
-  us-streaming:
+    path: ./ruleset/community-github.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/github.list"
+  community-youtube:
     type: http
     behavior: classical
     format: text
-    interval: 21600
+    interval: 86400
     proxy: US-VPS
-    path: ./ruleset/us-streaming.list
-    url: https://raw.githubusercontent.com/iumlomki/us-proxy/main/clash/rules/streaming.list
-  us-google:
+    path: ./ruleset/community-youtube.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/youtube.list"
+  community-netflix:
     type: http
     behavior: classical
     format: text
-    interval: 21600
+    interval: 86400
     proxy: US-VPS
-    path: ./ruleset/us-google.list
-    url: https://raw.githubusercontent.com/iumlomki/us-proxy/main/clash/rules/google.list
-  us-apple:
+    path: ./ruleset/community-netflix.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/netflix.list"
+  community-disney:
     type: http
     behavior: classical
     format: text
-    interval: 21600
+    interval: 86400
     proxy: US-VPS
-    path: ./ruleset/us-apple.list
-    url: https://raw.githubusercontent.com/iumlomki/us-proxy/main/clash/rules/apple.list
-  us-microsoft:
+    path: ./ruleset/community-disney.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/disney.list"
+  community-spotify:
     type: http
     behavior: classical
     format: text
-    interval: 21600
+    interval: 86400
     proxy: US-VPS
-    path: ./ruleset/us-microsoft.list
-    url: https://raw.githubusercontent.com/iumlomki/us-proxy/main/clash/rules/microsoft.list
-  us-china:
+    path: ./ruleset/community-spotify.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/spotify.list"
+  community-google:
     type: http
     behavior: classical
     format: text
-    interval: 21600
+    interval: 86400
     proxy: US-VPS
-    path: ./ruleset/us-china.list
-    url: https://raw.githubusercontent.com/iumlomki/us-proxy/main/clash/rules/china.list
+    path: ./ruleset/community-google.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/google.list"
+  community-apple:
+    type: http
+    behavior: classical
+    format: text
+    interval: 86400
+    proxy: US-VPS
+    path: ./ruleset/community-apple.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/apple.list"
+  community-microsoft:
+    type: http
+    behavior: classical
+    format: text
+    interval: 86400
+    proxy: US-VPS
+    path: ./ruleset/community-microsoft.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/microsoft.list"
+  community-cn:
+    type: http
+    behavior: classical
+    format: text
+    interval: 86400
+    proxy: US-VPS
+    path: ./ruleset/community-cn.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/cn.list"
+  community-cn-ip:
+    type: http
+    behavior: ipcidr
+    format: text
+    interval: 86400
+    proxy: US-VPS
+    path: ./ruleset/community-cn-ip.list
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/cn.list"
 rules:
-  - DOMAIN-SUFFIX,localhost,DIRECT
-  - DOMAIN-SUFFIX,local,DIRECT
-  - DOMAIN-SUFFIX,lan,DIRECT
-  - DOMAIN-SUFFIX,home.arpa,DIRECT
-  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
-  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
-  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
-  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
-  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
-  - IP-CIDR6,::1/128,DIRECT,no-resolve
-  - IP-CIDR6,fc00::/7,DIRECT,no-resolve
-  - IP-CIDR6,fe80::/10,DIRECT,no-resolve
-  - RULE-SET,us-ai,AI
-  - RULE-SET,us-github,GitHub
-  - RULE-SET,us-streaming,Streaming
-  - RULE-SET,us-google,Google
-  - RULE-SET,us-apple,Apple
-  - RULE-SET,us-microsoft,Microsoft
-  - RULE-SET,us-china,China
-  - RULE-SET,cn-direct,China
-  - RULE-SET,cn-cncidr,China,no-resolve
+  - RULE-SET,community-private,DIRECT
+  - RULE-SET,community-private-ip,DIRECT,no-resolve
+  - RULE-SET,community-ai,AI
+  - RULE-SET,community-github,GitHub
+  - RULE-SET,community-youtube,Streaming
+  - RULE-SET,community-netflix,Streaming
+  - RULE-SET,community-disney,Streaming
+  - RULE-SET,community-spotify,Streaming
+  - RULE-SET,community-google,Google
+  - RULE-SET,community-apple,Apple
+  - RULE-SET,community-microsoft,Microsoft
+  - RULE-SET,community-cn,China
+  - RULE-SET,community-cn-ip,China,no-resolve
   - MATCH,Other
