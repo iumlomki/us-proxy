@@ -68,9 +68,18 @@ curl -q -fsS https://raw.githubusercontent.com/iumlomki/us-proxy/main/us-proxy.s
 
 Clash 的 Exit 默认选择 US-VPS，其他分组可独立选择 Exit 或 DIRECT。Shadowrocket 的 PROXY 使用首页选中的节点，在代理分组中可切换 DIRECT 或 PROXY。广告拦截默认不启用。
 
+### Clash 自动更新规则
+
+只需导入一次带远程规则集的本地配置。不要将完整的 YAML 上传到 GitHub。Clash 只下载公开的规则文件，密码和节点信息保留在本地配置及 VPS 上。没有 GitHub 账号或 Token 也可以下载。客户端通过 US-VPS 获取规则，首次导入时保持节点可用。
+
+- 修改 [clash/rules](clash/rules) 中的七份纯文本列表，即可调整已有分类下的域名。Mihomo 每 6 小时检查这些文件。大陆域名及 IP 库每 24 小时检查。规则集由内核管理，和「订阅」中完整配置的更新相互独立。
+- 例如在 [ai.list](clash/rules/ai.list) 新增一行 `DOMAIN-SUFFIX,example.com`，不要附加策略名。该域名及其子域名将使用 AI 组。移动分类时同时从旧文件删除该条目。若有重叠，优先级为 AI、GitHub、Streaming、Google、Apple、Microsoft、China。
+- 策略组、匹配顺序、局域网及兜底规则仍由本地配置决定。新增组或改变规则结构需要更新本地模板。不要把单个 .list 文件作为订阅导入。Shadowrocket 仍使用独立的 rules.conf。
+- 在 Clash Verge Rev 的「规则」页查看规则集加载状态。下载失败时先确认节点可用。保留旧配置以便切换。
+
 ### 已有 Mac 或 Windows 节点
 
-新部署直接导入脚本生成的 `us-unified.yaml`。旧版脚本导出的文件可在本机更新，无需重新部署或上传密码。以下命令适用于 Mac 下载目录中的原版 `us-unified.yaml`（单节点 US-VPS）。保留原文件，新文件保存为 `us-smart.yaml`。
+新部署直接导入脚本生成的 `us-unified.yaml`。旧版脚本导出的文件可在本机更新，无需重新部署或上传密码。以下命令适用于 Mac 下载目录中的原版 `us-unified.yaml`（单节点 US-VPS）。保留原文件，新文件保存为 `us-smart-remote.yaml`。
 
 ```bash
 (
@@ -84,7 +93,7 @@ Clash 的 Exit 默认选择 US-VPS，其他分组可独立选择 Exit 或 DIRECT
   sed '/^proxy-groups:/,$d' us-unified.yaml > "$tmp"
   curl -q -fsS --max-time 60 https://raw.githubusercontent.com/iumlomki/us-proxy/main/clash/config-template.yaml >> "$tmp"
   grep -q '^  - MATCH,Other$' "$tmp"
-  mv "$tmp" us-smart.yaml
+  mv "$tmp" us-smart-remote.yaml
 )
 ```
 
@@ -109,7 +118,7 @@ https://raw.githubusercontent.com/iumlomki/us-proxy/main/shadowrocket/rules.conf
 
 - 通过浏览器打开 https://api.ipify.org ，默认应显示 VPS 出口地址。再访问百度和 GitHub，在 Clash 连接详情或 Shadowrocket 代理日志中分别检查 DIRECT 与代理路径。只看出口 IP 不能验证全部分流规则。
 - Clash 每 24 小时检查 [Loyalsoldier](https://github.com/Loyalsoldier/clash-rules) 的 direct 和 cncidr 集合。Shadowrocket 使用 [ChinaMax 域名集](https://github.com/blackmatrix7/ios_rule_script/tree/master/rule/Surge/ChinaMax) 和本地 GeoIP 库。两端的第三方数据覆盖范围可能不同。规则下载失败时，检查客户端日志与 GitHub Raw 可达性。
-- 客户端规则更新独立于 VPS 系统更新。Clash 本地 YAML 的内置分类和分组变更需要重新导入。不要公开含密码的 YAML、二维码或节点链接。
+- 客户端规则更新独立于 VPS 系统更新。已导入旧版静态规则的用户需要切换一次。不要公开含密码的 YAML、二维码或节点链接。
 
 ## 迁移与回滚
 
