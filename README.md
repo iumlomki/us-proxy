@@ -4,67 +4,34 @@
 
 **部署会暂停全机的 APT 自动更新，包括安全补丁，并尝试暂停 Snap 自动刷新。** 请安排手动维护，或在部署后恢复原有更新策略。
 
-## 首次使用：创建 GitHub 只读令牌
-
-打开 [GitHub Fine-grained Token 创建页](https://github.com/settings/personal-access-tokens/new)，使用仓库所有者账号填写以下选项。
-
-| 选项 | 设置 |
-| --- | --- |
-| Token name | `vps-deploy` |
-| Expiration | 按需设置，建议不超过 90 天 |
-| Resource owner | `iumlomki` |
-| Repository access | 选择 **Only select repositories**，仅勾选 `iumlomki/us-proxy` |
-| Permissions → Repository permissions → Contents | **Read-only**，其余保持默认 |
-
-点击 **Generate token**，将令牌保存在密码管理器中。只在可信 VPS 的隐藏输入提示中粘贴令牌。不要将它写入脚本、命令行或仓库。令牌过期后重新生成即可，已部署的节点不依赖令牌运行。
-
 ## 新 VPS 一键部署
 
-支持使用 systemd 的 Debian 12、13 和 Ubuntu 22.04、24.04，架构为 amd64 或 arm64。用 **root** 登录 VPS，复制下面整个代码块执行。看到提示后粘贴 Token 并按回车，输入时屏幕不会显示字符。
-
-命令默认通过 ipify 检测出口 IPv4。如果服务器使用 NAT 或有多个公网地址，请先确认入站端口映射，并将下方 `IP=""` 改为实际可连接的公网 IPv4。每次运行都会从私有仓库的 `main` 分支下载并以 root 身份执行最新脚本。
+适用于运行 systemd 的 Debian 12、13 和 Ubuntu 22.04、24.04，支持 amd64 和 arm64。以 root 登录 VPS，复制下方整段命令。公开下载无需 GitHub 账号或 Token。
 
 ```bash
-bash <<'DEPLOY'
-set -euo pipefail
-set +x
-umask 077
-[[ $EUID == 0 ]] || { echo "请先切换到 root 用户"; exit 1; }
-
-if ! command -v curl >/dev/null || [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
-    apt-get update </dev/null
-    apt-get install -y curl ca-certificates </dev/null
-fi
-
-IP=""
-if [[ -z $IP ]]; then
-    IP=$(curl -q -4fsS --max-time 15 https://api.ipify.org)
-fi
-[[ $IP =~ ^([0-9]{1,3}[.]){3}[0-9]{1,3}$ ]] || { echo "请手动指定公网 IPv4"; exit 1; }
-echo "节点地址 $IP"
-
-TMP=$(mktemp)
-trap 'rm -f "$TMP"' EXIT
-unset TOKEN
-read -rsp "请输入 GitHub Token: " TOKEN </dev/tty
-echo
-[[ -n $TOKEN ]] || { echo "Token 不能为空"; exit 1; }
-
-printf 'Authorization: Bearer %s\n' "$TOKEN" |
-    curl -q -fsS --max-time 60 -H @- \
-        -H 'Accept: application/vnd.github.raw+json' \
-        'https://api.github.com/repos/iumlomki/us-proxy/contents/us-proxy.sh?ref=main' \
-        -o "$TMP"
-unset TOKEN
-
-[[ -s $TMP ]] || { echo "下载内容为空"; exit 1; }
-bash -n "$TMP"
-install -m 700 "$TMP" /root/us-proxy.sh
-bash /root/us-proxy.sh "$IP" </dev/tty
-DEPLOY
+(
+  set -eu
+  if ! command -v curl >/dev/null || [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get --no-remove install -y curl ca-certificates
+  fi
+  tmp=$(mktemp)
+  trap 'rm -f "$tmp"' EXIT
+  curl -q -fsS --max-time 60 https://raw.githubusercontent.com/iumlomki/us-proxy/main/us-proxy.sh -o "$tmp"
+  test -s "$tmp"
+  bash -n "$tmp"
+  install -m 700 "$tmp" /root/us-proxy.sh
+  bash /root/us-proxy.sh
+)
 ```
 
-下载返回 401 时检查令牌是否有效。遇到 403 或 404 时，检查仓库选择和 Contents 读取权限。也可以手动上传脚本到 VPS 的 `/root/us-proxy.sh`，执行 `bash /root/us-proxy.sh YOUR_PUBLIC_IPV4`，将占位符替换为公网 IPv4。
+命令下载并以 root 权限执行 main 分支的最新脚本。语法检查无法验证脚本来源或行为。需要先审阅时，去掉最后一行 `bash /root/us-proxy.sh` 再下载。
+
+### 需要输入什么？
+
+- 独立公网 IPv4 服务器默认无需输入。脚本通过 HTTPS 请求 ipify 获取出口 IPv4，新装自动生成随机密码，重跑会复用已有兼容配置。
+- 使用 NAT、多公网 IP 或无法访问 ipify 时，把上面最后一行部署命令改成 `bash /root/us-proxy.sh YOUR_PUBLIC_IPV4`，用真实入站 IPv4 替换占位符。手动指定会跳过 ipify。请确保公网 TCP 和 UDP 8389 映射到这台 VPS 的相同端口。
+- 部署完成后无需再下载，直接运行 `bash /root/us-proxy.sh` 可以重新导出配置，也会重新应用暂停自动更新的设置。
 
 ## 连接客户端
 

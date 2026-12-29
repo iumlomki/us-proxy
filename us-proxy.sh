@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Debian 12/13 or Ubuntu 22.04/24.04, systemd, amd64/arm64. Use a dedicated VPS.
-# sudo bash us-proxy-debian.sh PUBLIC_IPV4|--pause-updates|--updates-status|--restore-updates
+# sudo bash us-proxy.sh [PUBLIC_IPV4|--pause-updates|--updates-status|--restore-updates]
 set -euo pipefail
-[[ $EUID == 0 && $# == 1 ]] || { echo 'Usage: sudo bash us-proxy-debian.sh PUBLIC_IPV4|--pause-updates|--updates-status|--restore-updates'; exit 1; }
+[[ $EUID == 0 && $# -le 1 ]] || { echo 'Usage: sudo bash us-proxy.sh [PUBLIC_IPV4|--pause-updates|--updates-status|--restore-updates]'; exit 1; }
 . /etc/os-release
 case "$ID:$VERSION_ID" in
   debian:12|debian:13|ubuntu:22.04|ubuntu:24.04) ;;
@@ -103,17 +103,29 @@ restore_updates() {
   rmdir "$policy"
   echo 'Removed update overrides. Previously active timers restarted.'
 }
-case "$1" in
+case "${1-}" in
   --updates-status) update_status; exit ;;
   --pause-updates) pause_updates; exit ;;
   --restore-updates) restore_updates; exit ;;
 esac
-[[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo 'Supply public IPv4'; exit 1; }
+ip=${1-}
+if (( $# )); then
+  [[ $ip =~ ^([0-9]{1,3}[.]){3}[0-9]{1,3}$ ]] || { echo 'Supply a public IPv4 or omit the argument'; exit 1; }
+else
+  if ! command -v curl >/dev/null || [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get --no-remove install -y curl ca-certificates
+  fi
+  ip=$(curl -q -4fsS --noproxy '*' --connect-timeout 5 --max-time 12 https://api.ipify.org) || {
+    echo 'IPv4 lookup failed. Install curl and CA certificates or run: bash us-proxy.sh PUBLIC_IPV4' >&2
+    exit 1
+  }
+fi
 # Official v1.25.0 multi-platform index. Review upstream before upgrading.
 image=ghcr.io/shadowsocks/ssserver-rust@sha256:22240c07d8ce3a36421ede770bd775dcc5fc56d5d829943196957b05452dc36f
 unset DOCKER_CONTEXT DOCKER_HOST
 export DOCKER_HOST=unix:///var/run/docker.sock
-packages=(python3 qrencode iproute2 ca-certificates)
+packages=(python3 qrencode iproute2 ca-certificates curl)
 if ! command -v docker >/dev/null; then
   packages+=(docker.io)
   if [[ $ID:$VERSION_ID == debian:13 ]]; then packages+=(docker-cli); fi
@@ -126,7 +138,16 @@ if (( ${#missing[@]} )); then
   apt-get -o DPkg::Lock::Timeout=180 update
 DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=180 --no-remove install -y "${missing[@]}"
 fi
-python3 -c 'import ipaddress,sys; sys.exit(0 if ipaddress.IPv4Address(sys.argv[1]).is_global else "Provide a public IPv4 address")' "$1"
+python3 - "$ip" <<'IPCHECK'
+import ipaddress, sys
+try:
+    addr = ipaddress.IPv4Address(sys.argv[1])
+except ValueError:
+    sys.exit("Invalid IPv4. Run: bash us-proxy.sh PUBLIC_IPV4")
+if not addr.is_global or addr.is_multicast or addr.is_reserved:
+    sys.exit("A public unicast IPv4 is required")
+IPCHECK
+echo "Client endpoint: $ip:8389"
 systemctl enable --now docker
 umask 077
 # Reuse the known 8389 node, including the original test container after rename.
@@ -228,7 +249,7 @@ if ! check_node; then
   docker logs --tail 15 "$name"
   exit 1
 fi
-python3 - "$1" <<'PY'
+python3 - "$ip" <<'PY'
 import base64,json,sys
 ip=sys.argv[1]
 cfg=json.load(open('config.json'))
