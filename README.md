@@ -8,9 +8,9 @@
 curl -q -fsS https://raw.githubusercontent.com/iumlomki/us-proxy/main/us-proxy.sh -o /root/us-proxy.sh && bash /root/us-proxy.sh
 ```
 
-在独立 VPS 上用 Docker 部署 Shadowsocks Rust。Mac、Windows 和 iPhone 共用一个节点，使用 TCP/UDP 8389 和 `chacha20-ietf-poly1305`。
+使用 [sing-box v1.14.12](https://github.com/SagerNet/sing-box/releases/tag/v1.14.12) 官方 Docker 镜像，按多架构 SHA-256 摘要锁定版本。Mac、Windows 和 iPhone 共享一个 **VLESS + REALITY + Vision** 节点。默认使用 TCP 443，无需注册域名或申请证书。安装会停止已识别的旧 Shadowsocks 容器，保留旧配置供回滚。
 
-脚本还会尝试暂停 Snap 自动刷新。 请安排手动维护，或在部署后恢复原有更新策略。
+脚本会尝试暂停 Snap 自动刷新。请安排手动维护，或在部署后恢复原有更新策略。
 
 ## 完整部署（未安装 curl 或缺少 CA 证书）
 
@@ -35,19 +35,28 @@ curl -q -fsS https://raw.githubusercontent.com/iumlomki/us-proxy/main/us-proxy.s
 
 命令下载并以 root 权限执行 main 分支的最新脚本。语法检查无法验证脚本来源或行为。需要先审阅时，去掉最后一行 `bash /root/us-proxy.sh` 再下载。
 
-### 需要输入什么？
+## 部署前检查
 
-- 独立公网 IPv4 服务器默认无需输入。脚本通过 HTTPS 请求 ipify 获取出口 IPv4，新装自动生成随机密码，重跑会复用已有兼容配置。
-- 使用 NAT、多公网 IP 或无法访问 ipify 时，把上面最后一行部署命令改成 `bash /root/us-proxy.sh YOUR_PUBLIC_IPV4`，用真实入站 IPv4 替换占位符。手动指定会跳过 ipify。请确保公网 TCP 和 UDP 8389 映射到这台 VPS 的相同端口。
-- 部署完成后无需再下载，直接运行 `bash /root/us-proxy.sh` 可以重新导出配置，也会重新应用暂停自动更新的设置。
+- 确认公网 TCP 443 空闲且可达，并保留面板显示的 SSH 端口。脚本使用 Docker bridge 发布到全部 IPv4 接口。Docker 端口映射可能绕过 UFW，请核对云安全组。脚本不改 SSH 或云安全组。UDP 通过代理连接传输，无需开放 UDP 443。
+- 初装需要保留原端口时，将最后的部署命令改为 `VLESS_PORT=8389 bash /root/us-proxy.sh`。重跑复用已保存的端口。已有网站占用 443 时，脚本不会停止该网站。
+- 默认通过 ipify 获取出口 IPv4。NAT、多 IP 或查询失败时可用 `bash /root/us-proxy.sh YOUR_PUBLIC_IPV4` 指定入站地址。入站地址不可达时，协议迁移无法保证恢复连接。
+- 默认使用 www.python.org 作为 REALITY 握手目标。VPS 必须能访问它。部署会检查证书、TLS 1.3 和 HTTP/2。目标站策略或可达性发生变化可能影响连接。
+- 首次运行在 VPS 本地生成 UUID、REALITY 密钥对和 short ID。重跑复用凭据并重新导出客户端文件，同时再次应用暂停自动更新的策略。配置在 `/etc/personal-vless/`。客户端只用公钥，UUID 和节点链接也属于敏感信息。不要分享二维码、JSON、YAML、终端截图或密钥。
 
 ## 连接客户端
 
-脚本按需安装系统依赖并启动 Docker。它不修改 SSH 端口或云安全组。请检查 TCP 和 UDP 8389 的入站规则，保留原有 SSH 管理入口。
+**Mac / Windows** 通过 SCP 下载脚本打印的 YAML，导入 Clash Verge Rev 的本地订阅并启用。选择规则模式、系统代理和 Exit → US-VPS。本地混合端口为 7897。下例在本机执行，替换 SSH 端口和 VPS 地址。
 
-- Shadowrocket 扫描终端二维码。
-- Clash Verge Rev 导入脚本输出路径中的 YAML 文件，启用系统代理。本地混合端口为 7897。
-- 二维码、节点链接、JSON 和 YAML 都包含密码。请勿提交到仓库或分享终端截图。
+```bash
+scp -P SSH_PORT root@VPS_IP:/etc/personal-vless/us-unified.yaml ./us-vless.yaml
+curl -q -fsS --max-time 20 --proxy socks5h://127.0.0.1:7897 https://api.ipify.org
+```
+
+**iPhone** 在 Shadowrocket 首页扫描新二维码并选中新节点。旧 SS 节点无法沿用。已配置下文社区规则的用户可继续使用原规则。只需重新显示二维码时，在 VPS 上执行以下命令。
+
+```bash
+qrencode -8 -t ANSIUTF8 < /etc/personal-vless/node.txt
+```
 
 ## 智能分流
 
@@ -77,33 +86,9 @@ curl -q -fsS https://raw.githubusercontent.com/iumlomki/us-proxy/main/us-proxy.s
 
 Clash 的 Exit 默认选择 US-VPS，其他分组可切换 Exit 或 DIRECT。Shadowrocket 的 PROXY 使用首页选中的节点。首次加载时保持节点可用。上游变更域名和 IP 不用重新导入。若上游迁移地址、停止维护或客户端规则格式变更，可能需要更新配置。
 
-### 已有 Mac 或 Windows 节点
-
-新部署直接导入脚本生成的 `us-unified.yaml`。旧版脚本导出的文件可在本机更新，无需重新部署或上传密码。以下命令适用于 Mac 下载目录中的原版 `us-unified.yaml`（单节点 US-VPS）。若只有旧版 `us-smart-remote.yaml`，请将下面命令中的输入文件名 `us-unified.yaml` 全部替换为 `us-smart-remote.yaml`。保留原文件，新文件保存为 `us-community.yaml`。
-
-```bash
-(
-  set -eu
-  umask 077
-  cd "$HOME/Downloads"
-  grep -q '^proxy-groups:' us-unified.yaml
-  grep -q '^  - name: US-VPS$' us-unified.yaml
-  tmp=$(mktemp ./us-smart.XXXXXXXX)
-  trap 'rm -f "$tmp"' EXIT
-  sed '/^proxy-groups:/,$d' us-unified.yaml > "$tmp"
-  curl -q -fsS --max-time 60 https://raw.githubusercontent.com/iumlomki/us-proxy/main/clash/config-template.yaml >> "$tmp"
-  grep -q '^  - MATCH,Other$' "$tmp"
-  mv "$tmp" us-community.yaml
-)
-```
-
-1. 打开 Clash Verge Rev 的「订阅」，从本地文件导入并启用新 YAML。Windows 可直接使用同一份文件，请通过可信方式传输。
-2. 打开系统代理，选择「规则」，确认 Exit 选中 US-VPS。首次加载需要联网下载规则集。
-3. 如需回滚，切回原订阅。仓库中的 [Clash 规则模板](clash/config-template.yaml) 不含节点，不能单独作为订阅使用。
-
 ### iPhone 导入 Shadowrocket 规则
 
-保留首页已有可用节点。已导入以下链接的用户，在配置页对 rules.conf 执行「更新配置」并重新「使用配置」，无需再次扫码。首次下载 GitHub 文件时，可先通过该节点全局代理。复制以下原始文件链接：
+请先添加上面的 VLESS 节点。已导入以下链接的用户，在配置页对 rules.conf 执行「更新配置」并重新「使用配置」，无需为规则再次扫码。首次下载 GitHub 文件时，可先通过该节点全局代理。复制以下原始文件链接：
 
 ```text
 https://raw.githubusercontent.com/iumlomki/us-proxy/main/shadowrocket/rules.conf
@@ -111,20 +96,35 @@ https://raw.githubusercontent.com/iumlomki/us-proxy/main/shadowrocket/rules.conf
 
 1. 在「配置」页面点右上角「+」，选择从 URL 下载配置，粘贴链接。请勿在首页作为节点订阅添加。
 2. 点下载的 `rules.conf`，选择「使用配置」，等待远程域名集加载完成。
-3. 首页选择原节点，将「全局路由」切换为「配置」，重新连接。若启用了自定义模块，模块可能优先于文件规则。
+3. 首页选择新 VLESS 节点，将「全局路由」切换为「配置」，重新连接。若启用了自定义模块，模块可能优先于文件规则。
 4. 在「设置 → 自动更新 → 配置」中可按天更新，需允许 iOS 后台 App 刷新。也可以在配置页手动更新。远程更新会覆盖此文件的本地修改，原配置可保留用于回滚。
 
 ### 验证与维护
 
 - 通过浏览器打开 https://api.ipify.org ，默认应显示 VPS 出口地址。再访问百度和 GitHub，在 Clash 连接详情或 Shadowrocket 代理日志中分别检查 DIRECT 与代理路径。只看出口 IP 不能验证全部分流规则。
 - 在 Clash 的规则集页面确认 `community-ai`、`community-cn` 等已加载。在 Shadowrocket 中使用或编译配置可刷新外部规则。下载失败时检查 GitHub Raw 和 ruleset.skk.moe 能否访问。
-- 客户端规则更新独立于 VPS 系统更新。已导入旧版静态规则的用户需要切换一次。不要公开含密码的 YAML、二维码或节点链接。
+- 客户端规则更新独立于 VPS 系统更新。已导入旧版静态规则的用户需要切换一次。不要公开含凭据的 YAML、二维码或节点链接。
 
 ## 迁移与回滚
 
-脚本优先复用已有的兼容 8389 节点和密码。确认目标容器监听 TCP 和 UDP 后，脚本会停止旧脚本管理的 8388 容器。监听检查无法验证公网连接，请在各设备重新测试。
+在原服务器执行最前面的一键命令即可迁移。脚本核对容器名、挂载、启动参数和旧配置。默认先检查新容器端口映射和监听，再停止识别到的旧服务。选用 8389 时需要先释放旧端口，切换失败会尝试重启旧容器。监听检查不代表公网连通。旧容器和文件留作回滚，新安装只创建 sing-box。
 
-如需回滚，使用脚本最后打印的 `docker start` 命令启动旧容器，并在客户端切回旧配置。
+```bash
+docker ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+docker logs --tail 30 personal-vless
+```
+
+需要回滚时先执行 `docker stop personal-vless`，再执行脚本打印的 `docker start 旧容器名`，客户端切回旧配置。新装没有旧容器可恢复。
+
+## 实现与测试
+
+比较了 [Xray-core](https://github.com/XTLS/Xray-core) 和 [sing-box](https://github.com/SagerNet/sing-box)。选择依据是与现有 Mihomo 客户端的实际互通。脚本直接使用官方核心，无管理面板。客户端字段参考 [Mihomo VLESS 文档](https://wiki.metacubex.one/config/proxies/vless/)。
+
+在仓库根目录执行以下可选测试。需要 Python 3、curl、可用的本地端口 28489 和 28797，以及能访问 Python 官网的网络。测试生成临时凭据，检查完整 YAML，再用单条代理规则验证 HTTPS 互通。测试不覆盖 Linux Docker、iOS 或公网入站。
+
+```bash
+SING_BOX=/absolute/path/to/sing-box MIHOMO=/absolute/path/to/mihomo python3 test-interop.py
+```
 
 ## 管理自动更新
 

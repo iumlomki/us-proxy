@@ -121,11 +121,11 @@ else
     exit 1
   }
 fi
-# Official v1.25.0 multi-platform index. Review upstream before upgrading.
-image=ghcr.io/shadowsocks/ssserver-rust@sha256:22240c07d8ce3a36421ede770bd775dcc5fc56d5d829943196957b05452dc36f
+# SagerNet/sing-box v1.14.12, multi-platform index
+image=ghcr.io/sagernet/sing-box@sha256:6b1addb0c697cf7b8eb6ae6ff10466bf75744dd09f486ec60eb48a5386ae9bbb
 unset DOCKER_CONTEXT DOCKER_HOST
 export DOCKER_HOST=unix:///var/run/docker.sock
-packages=(python3 qrencode iproute2 ca-certificates curl)
+packages=(util-linux python3 qrencode iproute2 ca-certificates curl)
 if ! command -v docker >/dev/null; then
   packages+=(docker.io)
   if [[ $ID:$VERSION_ID == debian:13 ]]; then packages+=(docker-cli); fi
@@ -147,132 +147,99 @@ except ValueError:
 if not addr.is_global or addr.is_multicast or addr.is_reserved:
     sys.exit("A public unicast IPv4 is required")
 IPCHECK
-echo "Client endpoint: $ip:8389"
+
 systemctl enable --now docker
 umask 077
-# Reuse the known 8389 node, including the original test container after rename.
-# Do not overwrite an old configuration or adopt an unrelated container.
-selection=$(python3 - <<'PY'
-import json, subprocess, sys
-from pathlib import Path
-def docker(*args):
-    return subprocess.check_output(['docker', *args], text=True)
-def check(condition, message):
-    if not condition:
-        sys.exit(message)
-base=Path('/etc/personal-ss')
-dirs=[base,Path('/etc/personal-ss-test'),Path('/etc/personal-ss-8389')]
-configs={}
-for d in dirs:
-    p=d/'config.json'
-    check(not d.is_symlink() and not p.is_symlink(), f'Unexpected symlink: {p}')
-    if p.exists():
-        configs[d]=json.loads(p.read_text())
-def matches(c):
-    return (c.get('server_port')==8389 and c.get('method')=='chacha20-ietf-poly1305'
-            and c.get('mode')=='tcp_and_udp' and isinstance(c.get('password'),str)
-            and bool(c['password']))
-names=set(docker('ps','-a','--format','{{.Names}}').splitlines())
-active=[]
-old='none'
-for name in ['personal-ss','personal-ss-test','personal-ss-ios','personal-ss-8389']:
-    if name not in names:
-        continue
-    obj=json.loads(docker('inspect',name))[0]
-    sources=[Path(m['Source']) for m in obj['Mounts'] if m['Destination']=='/config.json' and not m['RW']]
-    check(len(sources)==1 and sources[0].name=='config.json' and
-          sources[0].parent in configs and obj['Path']=='/usr/bin/ssserver' and
-          obj['Args']==['-c','/config.json'] and obj['HostConfig']['NetworkMode']=='host',
-          'Unexpected container: '+name)
-    d=sources[0].parent
-    c=configs[d]
-    if matches(c):
-        active.append((name,d))
-    else:
-        check(name=='personal-ss' and d==base and c.get('server_port')==8388
-              and c.get('method')=='aes-256-gcm' and
-              (obj['Config'].get('Labels') or {}).get('personal-ss')=='managed',
-              'Unrecognized existing configuration: '+name)
-        old=name
-check(len(active)<=1,'Multiple 8389 containers found. No changes made.')
-if active:
-    name,d=active[0]
-    action='reuse'
-else:
-    candidates=[d for d,c in configs.items() if matches(c)]
-    check(len(candidates)<=1,'Multiple saved 8389 configurations. Review before proceeding.')
-    name='personal-ss' if 'personal-ss' not in names else 'personal-ss-8389'
-    d=candidates[0] if candidates else (base if base not in configs else dirs[2])
-    check(d not in configs or matches(configs[d]),'Refusing to overwrite '+str(d))
-    action='create'
-print(name,d,action,old)
-PY
-)
-read -r name dir action old <<<"$selection"
+name=personal-vless
+dir=/etc/personal-vless
 install -d -m 700 "$dir"
 cd "$dir"
-if [[ $action == reuse ]]; then
-  docker update --restart unless-stopped "$name" >/dev/null
-  if [[ $(docker inspect -f '{{.State.Running}}' "$name") != true ]]; then docker start "$name"; fi
-else
-  [[ -z $(ss -H -lntu 'sport = :8389') ]] || { echo 'Port 8389 is busy'; exit 1; }
-  docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
-  if [[ ! -e config.json ]]; then
-    python3 - <<'PY'
-import json,secrets,string,os
-password=''.join(secrets.choice(string.ascii_letters+string.digits) for _ in range(32))
-with open('config.json','x') as f:
-    json.dump(dict(server='0.0.0.0',server_port=8389,method='chacha20-ietf-poly1305',
-                   password=password,mode='tcp_and_udp'),f)
-    os.fchmod(f.fileno(),0o444) # restricted parent, read-only bind
-PY
+exec 9>.deploy.lock
+flock -n 9 || { echo 'Deployment already running'; exit 1; }
+docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
+opts=(--user 65532:65532 --cap-drop ALL --security-opt no-new-privileges --read-only)
+# Generate credentials once, never pass private keys via command arguments.
+if [[ ! -e config.json ]]; then
+  [[ ! -e public.key ]] || { echo 'Incomplete key pair. Restore the saved configuration.'; exit 1; }
+  trap 'rm -f .keys' EXIT
+  if [[ ${VLESS_PORT:-443} == 443 && -n $(ss -H -lnt 'sport = :443') ]]; then
+    echo 'TCP 443 busy. Free it or use VLESS_PORT=8389 on first installation.'
+    exit 1
   fi
-  docker run -d --name "$name" --label personal-ss=managed --restart unless-stopped \
-    --network host --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-    --read-only -v "$dir/config.json:/config.json:ro" --log-opt max-size=5m --log-opt max-file=2 \
-    --entrypoint /usr/bin/ssserver "$image" -c /config.json
+  docker run --rm --network none "${opts[@]}" "$image" generate reality-keypair > .keys
+  python3 - <<'CREATE'
+import json, secrets, uuid, re, os
+from pathlib import Path
+keys=dict(line.split(': ',1) for line in Path('.keys').read_text().splitlines() if ': ' in line)
+private,public=keys['PrivateKey'],keys['PublicKey']
+if not all(re.fullmatch(r'[\w-]{43}',k,re.ASCII) for k in (private,public)):
+    raise SystemExit('Unexpected sing-box key format')
+host='www.python.org'
+port=int(os.environ.get('VLESS_PORT','443'))
+if port not in (443,8389):
+    raise SystemExit('VLESS_PORT must be 443 or 8389')
+client=dict(uuid=str(uuid.uuid4()),flow='xtls-rprx-vision')
+reality=dict(enabled=True,handshake=dict(server=host,server_port=443),
+             private_key=private,short_id=[secrets.token_hex(8)])
+inbound=dict(listen='0.0.0.0',listen_port=port,type='vless',users=[client],
+             tls=dict(enabled=True,server_name=host,reality=reality))
+config=dict(log=dict(level='warn'),inbounds=[inbound],outbounds=[dict(type='direct')],
+    route=dict(rules=[dict(action='resolve'),dict(ip_is_private=True,action='reject')]))
+Path('public.key').write_text(public)
+Path('config.json').write_text(json.dumps(config,indent=2))
+os.chmod('config.json',0o444) # bind-mounted for non-root sing-box, parent directory root-only
+CREATE
+  rm -f .keys
+  trap - EXIT
 fi
-check_node() {
-  local pid
-  pid=$(docker inspect -f '{{.State.Pid}}' "$name") || return 1
-  [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
-  cmp -s config.json "/proc/$pid/root/config.json" || return 1
-  [[ $(ss -H -lntp 'sport = :8389') == *"pid=$pid,"* &&
-     $(ss -H -lnup 'sport = :8389') == *"pid=$pid,"* ]]
-}
-for attempt in {1..10}; do
-  if check_node; then break; fi
-  sleep 1
-done
-if ! check_node; then
-  echo "Could not verify TCP/UDP 8389 for $name. Old container left intact."
-  docker logs --tail 15 "$name"
-  exit 1
-fi
-python3 - "$ip" <<'PY'
-import base64,json,sys
+opts+=(-v "$dir/config.json:/config.json:ro")
+docker run --rm --network none "${opts[@]}" "$image" check -c /config.json
+python3 - "$ip" <<'EXPORT'
+import json, sys, re, socket, ssl
+from pathlib import Path
+from urllib.parse import urlencode
 ip=sys.argv[1]
-cfg=json.load(open('config.json'))
-pwd=cfg['password']
-method=cfg['method']
-token=base64.urlsafe_b64encode(f'{method}:{pwd}'.encode()).decode().rstrip('=')
-with open('node.txt','w') as f:
-    print(f'ss://{token}@{ip}:8389#US-VPS',file=f,end='')
-with open('us-unified.yaml','w') as f:
-    print(f"""mixed-port: 7897
+inbound=json.loads(Path('config.json').read_text())['inbounds'][0]
+client=inbound['users'][0]
+r=inbound['tls']['reality']
+host=inbound['tls']['server_name']
+public=Path('public.key').read_text().strip()
+if not re.fullmatch(r'[\w-]{43}',public,re.ASCII) or inbound['listen_port'] not in (443,8389) or r['handshake']['server']!=host:
+    sys.exit('Unexpected key, port or target')
+ctx=ssl.create_default_context()
+ctx.minimum_version=ssl.TLSVersion.TLSv1_3
+ctx.set_alpn_protocols(['h2'])
+with socket.create_connection((host,443),timeout=10) as conn:
+    with ctx.wrap_socket(conn,server_hostname=host) as tls:
+        if tls.selected_alpn_protocol()!='h2':
+            sys.exit('REALITY target missing HTTP/2')
+port=inbound['listen_port']
+uid,flow,sid=client['uuid'],client['flow'],r['short_id'][0]
+query=urlencode(dict(encryption='none',security='reality',type='tcp',flow=flow,
+                     sni=host,fp='chrome',pbk=public,sid=sid))
+Path('node.txt').write_text(f'vless://{uid}@{ip}:{port}?{query}#US-VPS')
+Path('us-unified.yaml').write_text(f"""mixed-port: 7897
 allow-lan: false
 mode: rule
 log-level: warning
 proxies:
   - name: US-VPS
-    type: ss
+    type: vless
     server: "{ip}"
-    port: 8389
-    cipher: {method}
-    password: {json.dumps(pwd)}
+    port: {port}
+    uuid: "{uid}"
+    network: tcp
+    flow: {flow}
     udp: true
-""",file=f,end='')
-PY
+    packet-encoding: xudp
+    tls: true
+    servername: "{host}"
+    client-fingerprint: chrome
+    reality-opts:
+      public-key: "{public}"
+      short-id: "{sid}"
+""")
+EXPORT
 # Embedded so a standalone copy can deploy without downloading a template.
 cat >> us-unified.yaml <<'CLASH_RULES'
 proxy-groups:
@@ -424,6 +391,88 @@ rules:
   - RULE-SET,community-cn-ip,China,no-resolve
   - MATCH,Other
 CLASH_RULES
+port=$(python3 -c 'import json;print(json.load(open("config.json"))["inbounds"][0]["listen_port"])')
+echo "Client endpoint: $ip:$port"
+# Only migrate the previous project's recognized containers. Preserve them for rollback.
+plan=$(python3 - "$name" "$image" <<'PLAN'
+import json,sys,subprocess
+from pathlib import Path
+def docker(*args):
+    return subprocess.check_output(['docker',*args],text=True)
+name,image=sys.argv[1:]
+names=docker('ps','-a','--format','{{.Names}}').splitlines()
+for n in [name,'personal-ss','personal-ss-test','personal-ss-ios','personal-ss-8389']:
+    if n not in names:
+        continue
+    obj=json.loads(docker('inspect',n))[0]
+    sources=[m['Source'] for m in obj['Mounts'] if m['Destination']=='/config.json' and not m['RW']]
+    if n==name:
+        if (sources!=['/etc/personal-vless/config.json'] or obj['Config']['Image']!=image or
+            (obj['Config'].get('Labels') or {}).get('us-proxy')!='reality'):
+            sys.exit('Unexpected sing-box container or version. Review before replacing.')
+        continue
+    if not obj['State']['Running']:
+        continue
+    if (len(sources)!=1 or sources[0] not in ['/etc/'+d+'/config.json' for d in
+        ('personal-ss','personal-ss-test','personal-ss-8389')] or
+        obj['Path']!='/usr/bin/ssserver' or obj['Args']!=['-c','/config.json'] or
+        obj['HostConfig']['NetworkMode']!='host'):
+        sys.exit('Unrecognized container: '+n)
+    c=json.loads(Path(sources[0]).read_text())
+    if (c.get('server_port'),c.get('method')) not in [(8389,'chacha20-ietf-poly1305'),(8388,'aes-256-gcm')]:
+        sys.exit('Unexpected old config: '+n)
+    print(n)
+PLAN
+)
+stopped=()
+started=false
+rollback() {
+  local status=$?
+  trap - EXIT
+  if (( status != 0 )); then
+    if [[ $started == true ]]; then docker stop "$name" || :; fi
+    for old in "${stopped[@]}"; do docker start "$old" || echo "Check $old manually"; done
+  fi
+  exit "$status"
+}
+trap rollback EXIT
+trap 'exit 1' INT TERM
+stop_legacy() {
+  local old
+  for old in $plan; do
+    stopped+=("$old")
+    docker stop "$old"
+    echo "Rollback after stopping $name: docker start $old"
+  done
+}
+if [[ $port == 8389 ]]; then stop_legacy; fi
+if [[ $(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null || :) != true ]]; then
+  [[ -z $(ss -H -lnt "sport = :$port") ]] || { echo "TCP $port busy"; exit 1; }
+  if docker container inspect "$name" >/dev/null 2>&1; then
+    started=true
+    docker start "$name"
+  else
+    started=true
+    docker run -d --name "$name" --label us-proxy=reality --restart unless-stopped \
+      --network bridge --sysctl net.ipv4.ip_unprivileged_port_start=443 -p "0.0.0.0:$port:$port/tcp" "${opts[@]}" --log-opt max-size=5m --log-opt max-file=2 \
+      "$image" run -c /config.json
+  fi
+fi
+check_node() {
+  local pid
+  pid=$(docker inspect -f '{{.State.Pid}}' "$name") || return 1
+  [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
+  cmp -s config.json "/proc/$pid/root/config.json" || return 1
+  [[ $(docker port "$name" "$port/tcp") == "0.0.0.0:$port" ]] || return 1
+  [[ -n $(nsenter -t "$pid" -n ss -H -lnt "sport = :$port") ]]
+}
+for attempt in {1..10}; do
+  if check_node; then break; fi
+  sleep 1
+done
+check_node || { echo 'sing-box failed to listen. Check docker logs personal-vless'; exit 1; }
+if [[ $port == 443 ]]; then stop_legacy; fi
+trap - EXIT INT TERM
 echo "Shadowrocket rules: https://raw.githubusercontent.com/iumlomki/us-proxy/main/shadowrocket/rules.conf"
 chmod 600 node.txt us-unified.yaml
 owner=${SUDO_USER:-root}
@@ -438,18 +487,10 @@ else
   runuser -u "$owner" -- tee "$dest" < us-unified.yaml >/dev/null
 fi
 echo "Download via SCP: $dest"
-echo "TCP/UDP 8389 listening. Keep this QR code private."
+echo "VLESS + REALITY TCP $port listening. Keep this QR code private."
 qrencode -8 -t ANSIUTF8 < node.txt
 echo "Container: $name    Clash: $dir/us-unified.yaml    Shadowrocket: $dir/node.txt"
 if command -v ufw >/dev/null; then ufw status; fi
 
 # Apply after successful setup. No interruption of active package transactions.
 pause_updates
-
-
-# Stop only the original managed 8388 node. Keep it for rollback.
-if [[ $old != none ]] && [[ $(docker inspect -f '{{.State.Running}}' "$old") == true ]]; then
-  check_node || { echo '8389 check failed. Leaving old node running.'; exit 1; }
-  docker stop "$old"
-  echo "Stopped legacy 8388. Rollback: docker start $old"
-fi
